@@ -1,0 +1,30 @@
+domain     split   entries    hours  groups
+speech_ls  train     22801     80.2     201
+speech_ls  val        2931     10.5      25
+speech_ls  test       2807     10.0      25
+music      train     19908    165.8    4498
+music      val        2504     20.9     530
+music      test       2572     21.4     515
+speech_vp  train       601    100.2      79
+speech_vp  val          60     10.0       6
+speech_vp  test         60     10.0       8
+ALL        train              346.1
+ALL        val                 41.3
+ALL        test                41.4
+skipped (unreadable or < 1.0s): 16
+  /home/s224286626/Dataset/fma_medium/001/001486.mp3
+  /home/s224286626/Dataset/fma_medium/005/005574.mp3
+  /home/s224286626/Dataset/fma_medium/065/065753.mp3
+  /home/s224286626/Dataset/fma_medium/080/080391.mp3
+  /home/s224286626/Dataset/fma_medium/098/098558.mp3
+  /home/s224286626/Dataset/fma_medium/098/098559.mp3
+  /home/s224286626/Dataset/fma_medium/098/098560.mp3
+  /home/s224286626/Dataset/fma_medium/098/098567.mp3
+  /home/s224286626/Dataset/fma_medium/098/098571.mp3
+  /home/s224286626/Dataset/fma_medium/099/099134.mp3
+  /home/s224286626/Dataset/fma_medium/105/105247.mp3
+  /home/s224286626/Dataset/fma_medium/108/108925.mp3
+  /home/s224286626/Dataset/fma_medium/126/126981.mp3
+  /home/s224286626/Dataset/fma_medium/127/127336.mp3
+  /home/s224286626/Dataset/fma_medium/133/133297.mp3
+  /home/s224286626/Dataset/fma_medium/143/143992.mp3

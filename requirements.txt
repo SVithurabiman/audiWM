@@ -1,0 +1,15 @@
+# Tested in conda env "Audio_train" (python 3.10, RTX A5000). Full env: environment.yml
+# Install torch first:
+#   pip install torch==2.5.1 torchvision==0.20.1 torchaudio==2.5.1 --index-url https://download.pytorch.org/whl/cu124
+julius==0.2.8
+soundfile==0.14.0
+omegaconf==2.4.0
+nnaudio==0.3.4
+descript-audio-codec==1.0.0
+encodec==0.1.1
+transformers==4.57.6     # 5.x needs torch >= 2.6; Mimi needs >= 4.45
+snac==1.2.1
+wandb==0.25.0            # newest that works with protobuf 3.19 (required by descript-audiotools)
+protobuf==3.19.6
+pytest==9.2.0
+# also needs the ffmpeg binary (MP3 / AAC attacks): conda install -c conda-forge ffmpeg

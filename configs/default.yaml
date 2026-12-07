@@ -1,0 +1,207 @@
+exp_name: 26-12-05-Key256                     # results/<exp_name>/{config.yaml, checkpoints/, wandb/}; null = timestamp
+results_dir: results                   # relative paths are relative to the repo folder (ours/)
+seed: 0
+device: cuda
+
+data:
+  # Split lists from scripts/make_splits.py (a plain folder of audio also works).
+  train: data/splits/train.tsv
+  val: data/splits/val.tsv
+  test: data/splits/test.tsv
+  # Share of 1 s crops drawn from each domain (within a domain, files are drawn by duration).
+  domain_weights: {music: 0.5, speech_ls: 0.25, speech_vp: 0.25}
+  num_workers: 8
+  fixed_batch: false                   # debugging: train on one fixed batch of clips (same audio every step)
+
+audio:
+  sample_rate: 16000
+  segment: 16000                       # 1 s
+
+payload:
+  K: 16                                # bits per segment
+
+# Frozen DAC-16kHz: the INN works on its encoder latent; the decoder turns it back into audio.
+backbones:
+  dac: 16khz
+
+# f: invertible INN of affine coupling blocks on (DAC latent z, message m); bits are read by
+# inverting the INN on DAC.encode(audio).
+embedder:
+  out_init_std: 0.001                  # small random init of phi's output (set_snr cannot rescale r = 0)
+  inn_blocks: 8                        # number of affine coupling blocks
+  inn_width: 256                       # width of the phi / rho / eta conv nets
+
+# Watermark level. fixed_snr: each clip's residual r is rescaled to a target SNR, so f controls
+# the watermark's shape but not its loudness (stops the quality loss from shrinking it to nothing).
+# Phase 1 uses snr_start; the Phase-2 ramp moves it to snr_target (also used by embed() at inference).
+strength:
+  fixed_snr: true
+  snr_start: 25                        # dB
+  snr_target: 30                       # dB (end of the Phase-2 ramp, and embed() at inference)
+
+loss:
+  margin: 1.0                          # hinge margin on s = mean_t m_hat
+
+# Weights inside the watermark loss "wm" (wm = bit*bit + leftover*leftover).
+# warp: scale of the warp loss for g's own update (g is not balanced; it has only this loss).
+weights:
+  bit: 1.0
+  leftover: 1.0                        # mean(m_out^2), keeps the discarded m_out near 0
+  warp: 0.1                            # g's warp loss (g exists from Phase 2)
+
+# All losses that train f are balanced (AudioSeal-style): each loss's gradient at the watermarked
+# audio is normalised and gets its share of f's gradient, whatever its raw scale.
+# Phase 1 uses shares_start; the Phase-2 ramp moves to shares_target. warp = 0 until g exists.
+# Quality shares keep AudioSeal's msspec : loudness = 2 : 10.
+balance:
+  shares_start:  {wm: 1.00, warp: 0.00, msspec: 0.000, loudness: 0.000}   # Phase 1: pure recovery (any quality share stalled it)
+  shares_target: {wm: 0.80, warp: 0.10, msspec: 0.017, loudness: 0.083}   # end of the Phase-2 ramp (quality 0.1; 0.45 collapsed, 0.2 held ~0.88)
+  norm: 1.0                            # size of f's mixed gradient per clip
+  ema_decay: 0.999
+  floor: 0.05                          # running gradient size never below 5% of its peak
+  project_conflicts: false             # PCGrad: quality gradients never point against the wm (bit) gradient
+
+# Quality losses (computed at x + r, template excluded); their weight is set in `balance`.
+quality:
+  n_mels: 64
+  loudness: {n_bands: 16, segment: 0.5, overlap: 0.5, temperature: 1.0}
+
+schedule:
+  gate_acc: 0.75                       # Phase 2 starts when clean bit acc (no attack) >= this ...
+  gate_window: 500                     # ... averaged over this many steps (bit acc is the only criterion)
+  ramp_steps: 5000                     # Phase 2 ramp length (quality, attack prob, desync ranges); ~5% of the run
+  safety_acc: 0.65                     # pause the ramp if clean acc drops below this (~10 points below the gate)
+  attack_prob: 0.8                     # full attack probability at the end of the ramp
+
+# Training attacks: name -> relative probability. Settings follow the "Train" column.
+attacks:
+  probs:
+    bandpass: 1
+    highpass: 1
+    lowpass: 1
+    resample: 1
+    boost: 1
+    duck: 1
+    echo: 1
+    pink_noise: 1
+    white_noise: 1
+    smooth: 1
+    aac: 1
+    mp3: 1
+    encodec: 1
+    dac44: 1
+    crop: 1
+    time_shift: 1
+    speed: 2
+    pitch: 2
+    stretch: 2
+  train:
+    bandpass: [300, 6000]
+    highpass: 500
+    lowpass: 5000
+    resample: [32000, 8000]            # intermediate rates, one picked at random
+    boost: 1.2
+    duck: 0.8
+    echo_delay: [0.1, 0.5]
+    echo_volume: [0.1, 0.5]
+    pink_noise: 0.01
+    white_noise: 0.001
+    smooth: [2, 10]
+    aac: 128k
+    mp3: 128k
+    encodec_bandwidths: [1.5, 3.0, 6.0, 12.0, 24.0]
+    dac44_codebooks: [1, 9]
+    crop_keep: [0.5, 0.9]
+    time_shift: 0.2                    # seconds, +-
+  # Desync curriculum: ranges grow from narrow to full with the Phase-2 ramp.
+  desync_narrow:
+    speed: [0.97, 1.03]
+    stretch: [0.97, 1.03]
+    pitch: [-0.5, 0.5]
+  desync_full:
+    speed: [0.8, 1.2]
+    stretch: [0.8, 1.25]
+    pitch: [-2.0, 2.0]
+
+eval:
+  clip_seconds: 5
+  num_clips: 100
+  attacks:                             # "Eval" column (harder than training)
+    none: {}
+    bandpass: [500, 5000]
+    highpass: 1500
+    lowpass: 500
+    resample_32k: 32000
+    resample_8k: 8000
+    boost: 10.0
+    duck: 0.1
+    echo: [0.5, 0.5]                   # delay, volume
+    pink_noise: 0.1
+    white_noise: 0.05
+    smooth: 40
+    aac: 64k
+    mp3: 32k
+    encodec: 12.0                      # kbps (nq = 16)
+    dac44: 9
+    crop: 0.7
+    time_shift: 0.5
+    speed: 1.25
+    pitch_down: -3.0
+    pitch_up: 3.0
+    stretch_slow: 0.75
+    stretch_fast: 1.3
+    mix: [0, 10]                       # SNR range in dB
+  held_out_codecs: [mimi, snac]        # also available: speechtokenizer, wavtokenizer (set paths below)
+  codec_paths:
+    speechtokenizer_config: null
+    speechtokenizer_ckpt: null
+    wavtokenizer_config: null
+    wavtokenizer_ckpt: null
+
+template:
+  enabled: true
+  freqs: [1500, 2400, 3600]
+  slot_ms: 100
+  pattern: [1, 0, 1, 1, 0, 0, 1, 0, 1, 1]   # on/off per slot, repeats
+  level_db: -30                             # relative to audio RMS
+  fade_ms: 10
+
+warp:
+  undo_snap: 0.005                     # snap |log tau| below this (and |pitch| below pitch_snap) to no warp
+  pitch_snap: 0.05
+  sim_error: 0.02                      # simulated-undo error (+-) before handover
+  handover_time_err: 0.01              # switch to g when mean |log tau error| < this
+  handover_pitch_err: 0.2              # ... and mean pitch error (semitones) < this
+
+decode:
+  hop_ms: 50
+  top_k: 20                            # keep the most confident windows
+  warp_hop_s: 0.5
+
+train:
+  # Random time shift of the decoder input, from step 1, so decoding does not depend on the window
+  # being aligned to the embedding segment. Per clip, one mode:
+  #   pad: shift, zeros fill the gap, the other end is dropped;  roll: circular shift;
+  #   resample: up to resample_max longer, then a random 1 s crop.
+  shift_aug:
+    enabled: true
+    prob: 0.5                          # fraction of clips shifted
+    max_shift_s: 0.5
+    modes: [pad, roll, resample]
+    resample_max: 0.05
+  batch_size: 32
+  lr: 1.0e-4
+  weight_decay: 0.01
+  steps: 100000
+  grad_clip: 1.0
+  log_every: 10                        # W&B
+  print_every: 100                     # terminal
+  eval_every: 2000
+  save_every: 10000                    # checkpoints go to results/<exp_name>/checkpoints/
+  resume: null                         # path to a checkpoint to continue from (use the same exp_name)
+
+# The W&B run name is exp_name; its local files go to results/<exp_name>/wandb/.
+wandb:
+  entity: vithudeakin-d                # W&B user or team name; null = your default account
+  project: semantic-deflection-wm      # created automatically on the first run
+  mode: online                         # online | offline | disabled
